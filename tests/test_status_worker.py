@@ -46,7 +46,8 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(device.refreshes, 1)
         device.pending = 0
         await real_sleep(0.02)
-        self.assertEqual(device.refreshes, 2)
+        self.assertEqual(device.refreshes, 1)
+        refresh.set()
         await real_sleep(0.02)
         self.assertEqual(device.refreshes, 2)
       finally:

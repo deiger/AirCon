@@ -43,12 +43,12 @@ async def query_status_device(device: Device, refresh_event: asyncio.Event):
     # the queue with status updates.
     while device.commands_queue.qsize() > 10:
       await asyncio.sleep(_WAIT_FOR_EMPTY_QUEUE)
+    refresh_event.clear()
     device.queue_status()
     try:
       await asyncio.wait_for(refresh_event.wait(), timeout=_STATUS_UPDATE_INTERVAL)
     except asyncio.TimeoutError:
       pass
-    refresh_event.clear()
 
 
 async def query_status_worker(devices: [Device], refresh_events):
