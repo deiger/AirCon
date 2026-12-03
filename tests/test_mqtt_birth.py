@@ -37,7 +37,10 @@ class BirthTests(unittest.TestCase):
       device.queue_command.assert_not_called()
     self.message('homeassistant/status', b'online')
     for device in self.devices:
-      device.queue_status.assert_called_once_with()
+      self.assertEqual(device.queue_status.call_count, 2)
+    self.message('homeassistant/status', b'online')
+    for device in self.devices:
+      self.assertEqual(device.queue_status.call_count, 2)
 
   @patch('aircon.mqtt_client.time.monotonic')
   def test_online_refreshes_after_debounce_offline_does_not(self, clock):

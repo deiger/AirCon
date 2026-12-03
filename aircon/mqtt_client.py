@@ -14,7 +14,7 @@ class MqttClient(mqtt.Client):
     super().__init__(client_id=client_id, clean_session=True)
     self._mqtt_topics = mqtt_topics
     self._devices = devices
-    self._last_status_refresh = 0.0
+    self._last_birth_refresh = None
 
     self.on_connect = self.mqtt_on_connect
     self.on_message = self.mqtt_on_message
@@ -40,13 +40,15 @@ class MqttClient(mqtt.Client):
     # dataclass defaults (e.g. t_power=ON, t_work_mode=AUTO) and Home Assistant would briefly
     # show a phantom "on / auto". Query the device instead; the fresh values are published by
     # the property change listeners as the replies arrive.
+    self._last_birth_refresh = None
     self._refresh_status(force=True)
 
   def _refresh_status(self, force=False):
     now = time.monotonic()
-    if not force and now - self._last_status_refresh < 10:
-      return
-    self._last_status_refresh = now
+    if not force:
+      if self._last_birth_refresh is not None and now - self._last_birth_refresh < 10:
+        return
+      self._last_birth_refresh = now
     for device in self._devices:
       device.queue_status()
 
