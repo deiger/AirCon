@@ -19,9 +19,10 @@ class BirthTests(unittest.TestCase):
     self.devices = [MagicMock(mac_address='a'), MagicMock(mac_address='b')]
     for device in self.devices:
       device.get_all_properties.return_value = Properties()
+    self.on_birth = MagicMock()
     self.client = MqttClient('isolated-test', {
         'sub': 'hisense/{}/{}/command', 'lwt': 'availability'
-    }, self.devices)
+    }, self.devices, self.on_birth)
     self.client.publish = MagicMock()
     self.broker = MagicMock()
 
@@ -37,10 +38,10 @@ class BirthTests(unittest.TestCase):
       device.queue_command.assert_not_called()
     self.message('homeassistant/status', b'online')
     for device in self.devices:
-      self.assertEqual(device.queue_status.call_count, 2)
+      device.queue_status.assert_called_once_with()
+    self.on_birth.assert_called_once_with()
     self.message('homeassistant/status', b'online')
-    for device in self.devices:
-      self.assertEqual(device.queue_status.call_count, 2)
+    self.on_birth.assert_called_once_with()
 
   @patch('aircon.mqtt_client.time.monotonic')
   def test_online_refreshes_after_debounce_offline_does_not(self, clock):
@@ -51,8 +52,9 @@ class BirthTests(unittest.TestCase):
     self.message('homeassistant/status', b'online')
     self.message('homeassistant/status', b'online')
     for device in self.devices:
-      self.assertEqual(device.queue_status.call_count, 2)
+      device.queue_status.assert_called_once_with()
       device.queue_command.assert_not_called()
+    self.on_birth.assert_called_once_with()
 
   def test_existing_command_routing(self):
     self.message('hisense/a/t_power/command', b'off')

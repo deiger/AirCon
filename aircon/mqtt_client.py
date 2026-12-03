@@ -10,10 +10,11 @@ from .properties import AcWorkMode, FglOperationMode
 
 class MqttClient(mqtt.Client):
 
-  def __init__(self, client_id: str, mqtt_topics: dict, devices: [Device]):
+  def __init__(self, client_id: str, mqtt_topics: dict, devices: [Device], on_birth=None):
     super().__init__(client_id=client_id, clean_session=True)
     self._mqtt_topics = mqtt_topics
     self._devices = devices
+    self._on_birth = on_birth
     self._last_birth_refresh = None
 
     self.on_connect = self.mqtt_on_connect
@@ -41,14 +42,6 @@ class MqttClient(mqtt.Client):
     # show a phantom "on / auto". Query the device instead; the fresh values are published by
     # the property change listeners as the replies arrive.
     self._last_birth_refresh = None
-    self._refresh_status(force=True)
-
-  def _refresh_status(self, force=False):
-    now = time.monotonic()
-    if not force:
-      if self._last_birth_refresh is not None and now - self._last_birth_refresh < 10:
-        return
-      self._last_birth_refresh = now
     for device in self._devices:
       device.queue_status()
 
@@ -60,7 +53,11 @@ class MqttClient(mqtt.Client):
     logging.info('MQTT message Topic: {}, Payload {}'.format(message.topic, message.payload))
     if message.topic == 'homeassistant/status':
       if message.payload == b'online':
-        self._refresh_status()
+        now = time.monotonic()
+        if self._on_birth and (self._last_birth_refresh is None or
+                               now - self._last_birth_refresh >= 10):
+          self._last_birth_refresh = now
+          self._on_birth()
       return
     if message.topic.startswith('$SYS/broker/log/M/subscribe'):
       return self.mqtt_on_subscribe(message.payload)
