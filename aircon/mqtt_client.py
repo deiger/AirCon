@@ -1,6 +1,7 @@
 from dataclasses import fields
 import enum
 import logging
+import time
 import paho.mqtt.client as mqtt
 
 from .aircon import Device
@@ -9,10 +10,12 @@ from .properties import AcWorkMode, FglOperationMode
 
 class MqttClient(mqtt.Client):
 
-  def __init__(self, client_id: str, mqtt_topics: dict, devices: [Device]):
+  def __init__(self, client_id: str, mqtt_topics: dict, devices: [Device], on_birth=None):
     super().__init__(client_id=client_id, clean_session=True)
     self._mqtt_topics = mqtt_topics
     self._devices = devices
+    self._on_birth = on_birth
+    self._last_birth_refresh = None
 
     self.on_connect = self.mqtt_on_connect
     self.on_message = self.mqtt_on_message
@@ -27,6 +30,7 @@ class MqttClient(mqtt.Client):
                         for data_field in fields(device.get_all_properties())])
     # Subscribe to subscription updates.
     client.subscribe('$SYS/broker/log/M/subscribe/#')
+    client.subscribe('homeassistant/status')
 
     # The broker keeps the retained 'offline' will after any disconnect, so announce that we
     # are back on every (re)connect, not only once at start-up.
@@ -37,6 +41,7 @@ class MqttClient(mqtt.Client):
     # dataclass defaults (e.g. t_power=ON, t_work_mode=AUTO) and Home Assistant would briefly
     # show a phantom "on / auto". Query the device instead; the fresh values are published by
     # the property change listeners as the replies arrive.
+    self._last_birth_refresh = None
     for device in self._devices:
       device.queue_status()
 
@@ -46,6 +51,14 @@ class MqttClient(mqtt.Client):
 
   def mqtt_on_message(self, client: mqtt.Client, userdata, message: mqtt.MQTTMessage):
     logging.info('MQTT message Topic: {}, Payload {}'.format(message.topic, message.payload))
+    if message.topic == 'homeassistant/status':
+      if message.payload == b'online':
+        now = time.monotonic()
+        if self._on_birth and (self._last_birth_refresh is None or
+                               now - self._last_birth_refresh >= 10):
+          self._last_birth_refresh = now
+          self._on_birth()
+      return
     if message.topic.startswith('$SYS/broker/log/M/subscribe'):
       return self.mqtt_on_subscribe(message.payload)
     mac_address = message.topic.rsplit('/', 3)[1]
