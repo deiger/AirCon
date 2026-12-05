@@ -1,4 +1,0 @@
-FROM deiger/aircon@sha256:9752a92865bf5fc1dd17c91df1b20def7a6d2f48e71cfd7e9596d09b9eed008c
-
-COPY aircon/__main__.py /app/aircon/__main__.py
-COPY aircon/mqtt_client.py /app/aircon/mqtt_client.py
