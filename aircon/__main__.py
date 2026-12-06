@@ -35,7 +35,7 @@ from .notifier import Notifier
 from .query_handlers import QueryHandlers
 
 
-async def query_status_device(device: Device):
+async def query_status_device(device: Device, refresh_event: asyncio.Event):
   _STATUS_UPDATE_INTERVAL = 600.0
   _WAIT_FOR_EMPTY_QUEUE = 10.0
   while True:
@@ -43,12 +43,17 @@ async def query_status_device(device: Device):
     # the queue with status updates.
     while device.commands_queue.qsize() > 10:
       await asyncio.sleep(_WAIT_FOR_EMPTY_QUEUE)
+    refresh_event.clear()
     device.queue_status()
-    await asyncio.sleep(_STATUS_UPDATE_INTERVAL)
+    try:
+      await asyncio.wait_for(refresh_event.wait(), timeout=_STATUS_UPDATE_INTERVAL)
+    except asyncio.TimeoutError:
+      pass
 
 
-async def query_status_worker(devices: [Device]):
-  await asyncio.wait([asyncio.create_task(query_status_device(device)) for device in devices])
+async def query_status_worker(devices: [Device], refresh_events):
+  await asyncio.wait([asyncio.create_task(query_status_device(device, refresh_events[device]))
+                      for device in devices])
 
 
 def ParseArguments() -> argparse.Namespace:
@@ -196,6 +201,13 @@ async def run(parsed_args):
     notifier.register_device(device)
     devices.append(device)
 
+  refresh_events = {device: asyncio.Event() for device in devices}
+  loop = asyncio.get_running_loop()
+
+  def request_status_refresh():
+    for event in refresh_events.values():
+      loop.call_soon_threadsafe(event.set)
+
   mqtt_client = None
   if parsed_args.mqtt_host:
     mqtt_topics = {
@@ -206,9 +218,12 @@ async def run(parsed_args):
         'lwt':
             '/'.join((parsed_args.mqtt_topic, 'LWT')),
         'discovery':
-            '/'.join((parsed_args.mqtt_discovery_prefix, 'climate', '{}', 'hvac', 'config'))
+            '/'.join((parsed_args.mqtt_discovery_prefix, 'climate', '{}', 'hvac', 'config')),
+        'birth':
+            '/'.join((parsed_args.mqtt_discovery_prefix, 'status'))
     }
-    mqtt_client = MqttClient(parsed_args.mqtt_client_id, mqtt_topics, devices)
+    mqtt_client = MqttClient(parsed_args.mqtt_client_id, mqtt_topics, devices,
+                             request_status_refresh)
     if parsed_args.mqtt_user:
       mqtt_client.username_pw_set(*parsed_args.mqtt_user.split(':', 1))
     mqtt_client.will_set(mqtt_topics['lwt'], payload='offline', retain=True)
@@ -277,7 +292,7 @@ async def run(parsed_args):
 
   async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(connect=5.0)) as session:
     await asyncio.gather(mqtt_loop(mqtt_client), setup_and_run_http_server(parsed_args, devices),
-                         query_status_worker(devices), notifier.start(session))
+                         query_status_worker(devices, refresh_events), notifier.start(session))
 
 
 def _escape_name(name: str):
