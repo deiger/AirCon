@@ -7,6 +7,8 @@ import paho.mqtt.client as mqtt
 from .aircon import Device
 from .properties import AcWorkMode, FglOperationMode
 
+_BIRTH_REFRESH_DEBOUNCE = 10.0
+
 
 class MqttClient(mqtt.Client):
 
@@ -30,7 +32,8 @@ class MqttClient(mqtt.Client):
                         for data_field in fields(device.get_all_properties())])
     # Subscribe to subscription updates.
     client.subscribe('$SYS/broker/log/M/subscribe/#')
-    client.subscribe('homeassistant/status')
+    if self._mqtt_topics.get('birth'):
+      client.subscribe(self._mqtt_topics['birth'])
 
     # The broker keeps the retained 'offline' will after any disconnect, so announce that we
     # are back on every (re)connect, not only once at start-up.
@@ -42,8 +45,11 @@ class MqttClient(mqtt.Client):
     # show a phantom "on / auto". Query the device instead; the fresh values are published by
     # the property change listeners as the replies arrive.
     self._last_birth_refresh = None
-    for device in self._devices:
-      device.queue_status()
+    if self._on_birth:
+      self._on_birth()
+    else:
+      for device in self._devices:
+        device.queue_status()
 
   def mqtt_on_disconnect(self, client: mqtt.Client, userdata, rc):
     # Reconnection is driven by mqtt_loop() in __main__; here we only make it visible.
@@ -51,11 +57,11 @@ class MqttClient(mqtt.Client):
 
   def mqtt_on_message(self, client: mqtt.Client, userdata, message: mqtt.MQTTMessage):
     logging.info('MQTT message Topic: {}, Payload {}'.format(message.topic, message.payload))
-    if message.topic == 'homeassistant/status':
-      if message.payload == b'online':
+    if self._mqtt_topics.get('birth') and message.topic == self._mqtt_topics['birth']:
+      if message.payload == b'online' and not message.retain:
         now = time.monotonic()
         if self._on_birth and (self._last_birth_refresh is None or
-                               now - self._last_birth_refresh >= 10):
+                               now - self._last_birth_refresh >= _BIRTH_REFRESH_DEBOUNCE):
           self._last_birth_refresh = now
           self._on_birth()
       return

@@ -21,40 +21,61 @@ class BirthTests(unittest.TestCase):
       device.get_all_properties.return_value = Properties()
     self.on_birth = MagicMock()
     self.client = MqttClient('isolated-test', {
-        'sub': 'hisense/{}/{}/command', 'lwt': 'availability'
+        'sub': 'hisense/{}/{}/command',
+        'lwt': 'availability',
+        'birth': 'custom/status'
     }, self.devices, self.on_birth)
     self.client.publish = MagicMock()
     self.broker = MagicMock()
 
-  def message(self, topic, payload):
-    self.client.mqtt_on_message(self.broker, None, SimpleNamespace(topic=topic, payload=payload))
+  def message(self, topic, payload, retain=False):
+    self.client.mqtt_on_message(self.broker, None,
+                                SimpleNamespace(topic=topic, payload=payload, retain=retain))
 
-  @patch('aircon.mqtt_client.time.monotonic', return_value=100)
-  def test_connect_requests_reads_and_subscribes_to_birth(self, clock):
+  def test_connect_subscribes_and_schedules_refresh(self):
     self.client.mqtt_on_connect(self.broker, None, {}, mqtt.CONNACK_ACCEPTED)
-    self.assertTrue(any(c.args == ('homeassistant/status',) for c in self.broker.subscribe.call_args_list))
+    self.broker.subscribe.assert_any_call('custom/status')
+    self.on_birth.assert_called_once_with()
     for device in self.devices:
-      device.queue_status.assert_called_once_with()
+      device.queue_status.assert_not_called()
       device.queue_command.assert_not_called()
-    self.message('homeassistant/status', b'online')
-    for device in self.devices:
-      device.queue_status.assert_called_once_with()
-    self.on_birth.assert_called_once_with()
-    self.message('homeassistant/status', b'online')
-    self.on_birth.assert_called_once_with()
 
   @patch('aircon.mqtt_client.time.monotonic')
-  def test_online_refreshes_after_debounce_offline_does_not(self, clock):
+  def test_offline_retained_and_debounce(self, clock):
     clock.return_value = 100
+    self.message('custom/status', b'offline')
+    self.message('custom/status', b'online', retain=True)
+    self.on_birth.assert_not_called()
+    self.message('custom/status', b'online')
+    self.message('custom/status', b'online')
+    self.assertEqual(self.on_birth.call_count, 1)
+    clock.return_value = 110
+    self.message('custom/status', b'online')
+    self.assertEqual(self.on_birth.call_count, 2)
+
+  @patch('aircon.mqtt_client.time.monotonic')
+  def test_reconnect_resets_debounce(self, clock):
+    clock.return_value = 100
+    self.message('custom/status', b'online')
+    clock.return_value = 102
     self.client.mqtt_on_connect(self.broker, None, {}, mqtt.CONNACK_ACCEPTED)
-    clock.return_value = 111
-    self.message('homeassistant/status', b'offline')
-    self.message('homeassistant/status', b'online')
-    self.message('homeassistant/status', b'online')
+    clock.return_value = 103
+    self.message('custom/status', b'online')
+    self.assertEqual(self.on_birth.call_count, 3)
+
+  def test_no_birth_callback_falls_back_to_device_reads(self):
+    self.client._on_birth = None
+    self.client.mqtt_on_connect(self.broker, None, {}, mqtt.CONNACK_ACCEPTED)
     for device in self.devices:
       device.queue_status.assert_called_once_with()
-      device.queue_command.assert_not_called()
-    self.on_birth.assert_called_once_with()
+    self.message('custom/status', b'online')
+    self.on_birth.assert_not_called()
+
+  def test_no_birth_topic_is_not_subscribed(self):
+    del self.client._mqtt_topics['birth']
+    self.client.mqtt_on_connect(self.broker, None, {}, mqtt.CONNACK_ACCEPTED)
+    self.assertFalse(
+        any(call.args == ('custom/status',) for call in self.broker.subscribe.call_args_list))
 
   def test_existing_command_routing(self):
     self.message('hisense/a/t_power/command', b'off')

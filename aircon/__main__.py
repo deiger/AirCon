@@ -218,9 +218,12 @@ async def run(parsed_args):
         'lwt':
             '/'.join((parsed_args.mqtt_topic, 'LWT')),
         'discovery':
-            '/'.join((parsed_args.mqtt_discovery_prefix, 'climate', '{}', 'hvac', 'config'))
+            '/'.join((parsed_args.mqtt_discovery_prefix, 'climate', '{}', 'hvac', 'config')),
+        'birth':
+            '/'.join((parsed_args.mqtt_discovery_prefix, 'status'))
     }
-    mqtt_client = MqttClient(parsed_args.mqtt_client_id, mqtt_topics, devices, request_status_refresh)
+    mqtt_client = MqttClient(parsed_args.mqtt_client_id, mqtt_topics, devices,
+                             request_status_refresh)
     if parsed_args.mqtt_user:
       mqtt_client.username_pw_set(*parsed_args.mqtt_user.split(':', 1))
     mqtt_client.will_set(mqtt_topics['lwt'], payload='offline', retain=True)
