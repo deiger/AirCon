@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.3.18 (2026-09-07)
+## 0.3.19 (2026-12-06)
+
+
+Full set of changes: [`0.3.18...0.3.19`](https://github.com/deiger/AirCon/compare/0.3.18...0.3.19)
+
+## 0.3.18 (2026-09-10)
 
 
 Full set of changes: [`0.3.17...0.3.18`](https://github.com/deiger/AirCon/compare/0.3.17...0.3.18)
