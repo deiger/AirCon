@@ -6,6 +6,7 @@ import paho.mqtt.client as mqtt
 
 from .aircon import Device
 from .properties import AcWorkMode, FglOperationMode
+from .temp_quirk import decode_env_temp, decode_setpoint
 
 _BIRTH_REFRESH_DEBOUNCE = 10.0
 
@@ -108,6 +109,13 @@ class MqttClient(mqtt.Client):
                           property_name: str,
                           value,
                           retain: bool = False) -> None:
+    if property_name in ('f_temp_in', 't_temp'):
+      device = next((item for item in self._devices if item.mac_address == mac_address), None)
+      if device is not None:
+        if property_name == 'f_temp_in':
+          value = decode_env_temp(device.model, value)
+        else:
+          value = decode_setpoint(device.model, value)
     if isinstance(value, enum.Enum):
       payload = 'fan_only' if (value is AcWorkMode.FAN or
                                value is FglOperationMode.FAN) else value.name.lower()
