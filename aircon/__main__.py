@@ -33,6 +33,10 @@ from .discovery import perform_discovery
 from .mqtt_client import MqttClient
 from .notifier import Notifier
 from .query_handlers import QueryHandlers
+from .temp_quirk import (CURRENT_TEMPERATURE_TEMPLATE,
+                         TEMPERATURE_COMMAND_TEMPLATE,
+                         TEMPERATURE_STATE_TEMPLATE,
+                         model_has_fahrenheit_env_temp_offset)
 
 
 async def query_status_device(device: Device, refresh_event: asyncio.Event):
@@ -247,6 +251,7 @@ async def run(parsed_args):
                   'topic': mqtt_topics['pub'].format(device.mac_address, 'available')
               },
           ],
+          'availability_mode': 'any',
           'precision': 1.0,
           'temperature_unit': 'F' if device.is_fahrenheit else 'C'
       }
@@ -254,6 +259,8 @@ async def run(parsed_args):
       if 'env_temp' in topics:
         config['current_temperature_topic'] = mqtt_topics['pub'].format(
             device.mac_address, topics['env_temp'])
+        if model_has_fahrenheit_env_temp_offset(device.model):
+          config['current_temperature_template'] = CURRENT_TEMPERATURE_TEMPLATE
       if 'fan_speed' in topics:
         config['fan_mode_command_topic'] = mqtt_topics['sub'].format(device.mac_address,
                                                                      topics['fan_speed'])
@@ -285,6 +292,11 @@ async def run(parsed_args):
                                                                       topics['temp'])
         config['max_temp'] = '86' if device.is_fahrenheit else '30'
         config['min_temp'] = '61' if device.is_fahrenheit else '16'
+        if model_has_fahrenheit_env_temp_offset(device.model):
+          config['temperature_state_template'] = TEMPERATURE_STATE_TEMPLATE
+          config['temperature_command_template'] = TEMPERATURE_COMMAND_TEMPLATE
+          if device.is_fahrenheit:
+            config['temp_step'] = 2
       mqtt_client.publish(mqtt_topics['discovery'].format(device.mac_address),
                           payload=json.dumps(config),
                           retain=True)

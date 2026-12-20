@@ -17,6 +17,7 @@ from .error import Error
 from .properties import (AcProperties, AirFlow, AirFlowState, Economy, FanSpeed, FastColdHeat,
                          FglProperties, FglBProperties, HumidifierProperties, Properties, Power,
                          AcWorkMode, Quiet, TemperatureUnit, SleepMode)
+from .temp_quirk import decode_env_temp, encode_setpoint
 
 
 @dataclass(order=True)
@@ -117,6 +118,9 @@ class Device(object):
     precision = self._properties.get_precision(name)
     if precision != 1:
       value = round(value * precision)
+
+    if name == 'f_temp_in':
+      value = decode_env_temp(self.model, value)
 
     if notify_value is None:
       notify_value = value
@@ -263,6 +267,8 @@ class AcDevice(Device):
   def queue_command(self, name: str, value) -> None:
     # HomeAssistant doesn't have a designated turn on button in climate.mqtt.
     # Furthermore, turn_on doesn't send the right command...
+    if name == 't_temp':
+      value = encode_setpoint(self.model, value)
     if name == 't_work_mode':
       if value == 'OFF':
         # Pass the command to t_power instead of t_work_mode.
@@ -301,6 +307,7 @@ class AcDevice(Device):
       return self.get_property('t_power')
 
   def set_temperature(self, setting: int) -> None:
+    setting = encode_setpoint(self.model, setting)
     control = self.get_property('t_control_value')
     control = control_value.clear_up_change_flags(control)
     if (control):
